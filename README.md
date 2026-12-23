@@ -8,6 +8,7 @@
 出入国在留管理庁・ハローワークへの申請と届出、届出書の作成、在留カードの番号の照会はしません（記録の台帳に徹します）。
 
 - MIT License / 株式会社エクスブリッジ
+- 導入版（kappstore）: https://kappstore.exbridge.jp/app.php?id=dc1d61fd524e3b7d#ref=github-kzairyu
 - デモ: https://proto.exbridge.jp/kzairyu/ （架空の人材会社と取引先3社。訪問した人ごとに別のデータベースで、2日で消えます）
 - 置き方: [docs/01_setup.md](docs/01_setup.md)
 - AI（Claude などから読む MCP）: [docs/02_ai_mcp.md](docs/02_ai_mcp.md)
