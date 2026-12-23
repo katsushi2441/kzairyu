@@ -1,0 +1,6 @@
+outputs/
+*.sqlite
+kzairyu_data/
+public/kzairyu_config.php
+__pycache__/
+.env

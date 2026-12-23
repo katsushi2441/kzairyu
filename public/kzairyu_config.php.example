@@ -1,0 +1,13 @@
+<?php
+/** Kurage 在留管理台帳 の設定。このファイルを kzairyu_config.php という名前で、kzairyu.php と同じ場所に置く。 */
+define('ZR_ORG_NAME', '株式会社サンプル人材サービス');   // 画面と印刷に出す会社（派遣会社・登録支援機関）の名前
+define('ZR_PASS', 'ここを長い合言葉に変える');           // 会社の人が入る合言葉（空のままでは入れない）
+
+// AI（MCP）の窓口。空なら窓口は閉じている（docs/02_ai_mcp.md）
+define('ZR_API_TOKEN', '');
+
+// データの置き場（省くと kzairyu.php と同じ場所の kzairyu_data/）。公開フォルダの外に置けるならそのほうが安全
+// define('ZR_DATA_DIR', '/home/example/kzairyu_data');
+
+// 画面の色（省くと #1f6f78）
+// define('ZR_BRAND_COLOR', '#1f6f78');
