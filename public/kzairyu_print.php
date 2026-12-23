@@ -35,7 +35,7 @@ function zr_print_report(array $c, string $ym): void
     zr_print_head('月次の報告｜' . $c['name'] . '｜' . ZR_NAME, 'A4');
     echo '<div class="sheet"><h1>外国人材の在留管理　月次の報告</h1><div class="meta"><span>' . h($c['name']) . ' 御中</span><span>' . h(zr_month_label($ym)) . '分</span><span>' . h(ZR_ORG_NAME) . '・作った日 ' . h(zr_wareki(zr_today())) . '</span></div>'
        . zr_report_html($c, zr_report((int)$c['id'], $ym))
-       . '<p class="foot">期限は、台帳の記録と、条文・出入国在留管理庁の公表ページで確かめた日数・月数から出した目安です。特定技能の随時届出・定期届出は貴社（特定技能所属機関）が、所属機関・住居地の届出はご本人が行います。日付は在留カードでもご確認ください。</p><div class="sign"><div>作成</div><div>確認</div><div>受領</div></div></div>';
+       . '<p class="foot">期限は、台帳の記録と、条文・出入国在留管理庁の公表ページで確かめた日数・月数から出した目安です。特定技能の随時届出・定期届出は特定技能所属機関（特定技能の人を雇う会社）が、外国人雇用状況届出は外国人材を雇う事業主が、所属機関・住居地の届出はご本人が行います。日付は在留カードでもご確認ください。</p><div class="sign"><div>作成</div><div>確認</div><div>受領</div></div></div>';
     zr_print_foot();
 }
 function zr_print_due(?array $c): void

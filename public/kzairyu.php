@@ -550,10 +550,17 @@ function zr_page_login(): void
     $err = '';
     if (zr_post()) {
         $pass = (string)($_POST['pass'] ?? '');
-        if (ZR_PASS !== '' && hash_equals((string)ZR_PASS, $pass)) { session_regenerate_id(true); $_SESSION = array('zr_in' => zr_fp()); zr_go(zr_u()); return; }
-        if ($pass !== '') foreach (zr_all("SELECT * FROM companies WHERE rec_hash <> ''") as $c) if (password_verify($pass, (string)$c['rec_hash'])) { session_regenerate_id(true); $_SESSION = array('zr_co' => array((int)$c['id'], zr_co_fp($c))); zr_go(zr_u('tell')); return; }
-        $err = ZR_PASS === '' && !zr_one("SELECT id FROM companies WHERE rec_hash <> '' LIMIT 1") ? '合言葉（ZR_PASS）が設定されていません。kzairyu_config.php に書いてください。' : '合言葉が違います。';
-        usleep(600000);
+        $ff = zr_dir() . '/login_fail.json'; $now = time(); $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        $fails = is_file($ff) ? (json_decode((string)file_get_contents($ff), true) ?: array()) : array();
+        $mine = array_values(array_filter($fails[$ip] ?? array(), fn($t) => $t > $now - 600));
+        if (count($mine) >= 10) $err = '合言葉の間違いが続いたため、しばらく止めています。10分ほどたってから入れてください。';
+        else {
+            if (ZR_PASS !== '' && hash_equals((string)ZR_PASS, $pass)) { session_regenerate_id(true); $_SESSION = array('zr_in' => zr_fp()); zr_go(zr_u()); return; }
+            if ($pass !== '') foreach (zr_all("SELECT * FROM companies WHERE rec_hash <> ''") as $c) if (password_verify($pass, (string)$c['rec_hash'])) { session_regenerate_id(true); $_SESSION = array('zr_co' => array((int)$c['id'], zr_co_fp($c))); zr_go(zr_u('tell')); return; }
+            $err = ZR_PASS === '' && !zr_one("SELECT id FROM companies WHERE rec_hash <> '' LIMIT 1") ? '合言葉（ZR_PASS）が設定されていません。kzairyu_config.php に書いてください。' : '合言葉が違います。';
+            if ($pass !== '') { $mine[] = $now; $fails = array_filter($fails, fn($ts) => max($ts) > $now - 600); $fails[$ip] = $mine; @file_put_contents($ff, json_encode($fails), LOCK_EX); }
+            usleep(600000);
+        }
     }
     zr_head('ログイン｜' . ZR_NAME); zr_top('login');
     echo '<div class="card" style="max-width:440px;margin:30px auto"><h1>ログイン</h1>' . ($err ? '<div class="err">' . h($err) . '</div>' : '')
@@ -912,6 +919,7 @@ function zr_page_interview_edit(int $id): void
     if (zr_post()) {
         [$v, $err] = zr_read(zr_spec('interview'), $_POST);
         if (!zr_csrf_ok()) $err = '画面を開き直してから、もう一度保存してください。';
+        elseif (!empty($_POST['delete']) && $i && ($w['left_on'] === '' || $w['left_on'] > zr_add_months(zr_today(), -12 * ZR_KEEP_YEARS))) $err = '面談の記録は支援の状況の記録なので、在籍中と、離職から' . ZR_KEEP_YEARS . '年のあいだは消せません（特定技能基準省令 第2条第2項第3号）。間違いは中身を直してください。';
         elseif (!empty($_POST['delete']) && $i) { zr_exec('DELETE FROM interviews WHERE id = ?', array($id)); zr_go(zr_u('worker', array('id' => $wid))); return; }
         if (!$err) $err = zr_no_future($v, array('held_on' => '面談した日'));
         if (!$err && $v['target'] === 'boss' && $v['boss_name'] === '') $err = '相手が監督する立場の人のときは、その人の名前を入れてください。';
@@ -1040,6 +1048,16 @@ function zr_page_report(): void
 }
 
 /* ----- 取引先の担当者が知らせる ----- */
+/** 取引先の知らせから入れる出来事の種類。特定技能の人だけ随時届出（受入れ困難・雇用契約）にし、ほかの在留資格の人の退職は本人の所属機関の届出、
+ *  休業・契約の変更は「その他（確かめる）」にする。取引先が雇っている人の退職には、外国人雇用状況届出（離職）も足す。 */
+function zr_partner_event_kinds(string $pk, array $w): array
+{
+    $k = zr_partner_kinds()[$pk]['kind']; $st = zr_statuses()[(string)$w['status']] ?? array();
+    if ($k !== 'jukyo' && $k !== 'other' && empty($st['ssw'])) $k = ($pk === 'leave' && !empty($st['n16'])) ? 'kikan' : 'other';
+    $ks = array($k);
+    if ($pk === 'leave' && ($w['employer'] ?? '') === 'client') $ks[] = 'hw_leave';
+    return $ks;
+}
 function zr_page_tell(): void
 {
     $c = zr_co_user(); if (!$c) { zr_page_login(); return; }
@@ -1054,13 +1072,13 @@ function zr_page_tell(): void
         elseif ($d > zr_add_days(zr_today(), 90)) $err = '日付が先すぎます（90日より先は入れられません）。';
         elseif ($pk === 'other' && $note === '') $err = '「その他の相談」のときは、中身を書いてください。';
         else {
-            zr_insert('events', array('company_id' => (int)$c['id'], 'worker_id' => $wid, 'kind' => zr_partner_kinds()[$pk]['kind'], 'occurred_on' => $d, 'due_on' => $pk === 'other' ? zr_add_days(zr_today(), 7) : '', 'notified_on' => '', 'notifier' => '', 'note' => '取引先からの知らせ：' . zr_partner_kinds()[$pk]['label'] . ($note !== '' ? "\n" . $note : ''), 'reported_by' => 'company', 'report_kind' => $pk));
+            foreach (zr_partner_event_kinds($pk, zr_get('workers', $wid) ?: array()) as $ek) zr_insert('events', array('company_id' => (int)$c['id'], 'worker_id' => $wid, 'kind' => $ek, 'occurred_on' => $d, 'due_on' => $ek === 'other' ? zr_add_days(zr_today(), 7) : '', 'notified_on' => '', 'notifier' => '', 'note' => '取引先からの知らせ：' . zr_partner_kinds()[$pk]['label'] . ($note !== '' ? "\n" . $note : ''), 'reported_by' => 'company', 'report_kind' => $pk));
             $msg = '知らせました。' . ZR_ORG_NAME . ' が中身を確かめて、届出の段取りをご連絡します。';
         }
     }
     zr_head('知らせる｜' . ZR_NAME); zr_top('tell');
     echo '<div class="card" style="max-width:640px;margin:12px auto"><h1>外国人材のことを知らせる</h1>' . zr_msgs($msg, $err)
-       . '<p class="mut">退職・長い休み・契約の中身の変更・住所の変更があったら、ここから ' . h(ZR_ORG_NAME) . ' に知らせてください。届出には14日以内のものがあります。届け出るのは、特定技能の届出は貴社（受入れ先）、住所の変更は本人です。</p>';
+       . '<p class="mut">退職・長い休み・契約の中身の変更・住所の変更があったら、ここから ' . h(ZR_ORG_NAME) . ' に知らせてください。届出には14日以内のものがあります。届け出るのは届出によって、特定技能の人を雇う会社・外国人材を雇う会社・ご本人のいずれかです。知らせを受けて、' . h(ZR_ORG_NAME) . ' から、だれが何をいつまでに出すかをご連絡します。</p>';
     if (ZR_DEMO) echo '<div class="demo">デモでは見本の取引先の担当者として入っています。<a href="' . h(zr_u('demo_admin')) . '">会社の画面に戻る</a></div>';
     if (!$ws) { echo '<p>この会社の外国人材が台帳にいません。</p></div>'; zr_foot(); return; }
     echo '<form method="post">' . zr_csrf() . '<label class="f">外国人材 <span class="req">*</span></label><select name="worker_id"><option value="">（選ぶ）</option>';
@@ -1187,7 +1205,7 @@ function zr_mcp_cmd(string $cmd, array $a): array
         $c = zr_get('companies', $co); $d = zr_dues($co); $lines = array();
         foreach ($d['workers'] as $x) if ($x['date'] !== '' && in_array(preg_replace('/_.*$/', '', $x['what']), array('period', 'card'), true)) $lines[] = '・' . $x['w']['name'] . ' 様　' . $x['label'] . '　' . $x['date'] . ($x['lv'] === 'over' ? '（過ぎています）' : '') . ($x['note'] !== '' ? '（' . $x['note'] . '）' : '');
         foreach (zr_not_applied($co) as $w) $lines[] = '・' . $w['name'] . ' 様　在留期間の更新の受付の目安が始まっています（満了 ' . $w['period_until'] . '）。必要な書類のご準備をお願いします';
-        foreach ($d['events'] as $x) if (str_contains(zr_event_kinds()[$x['e']['kind']]['who'] ?? '', '受入れ先') || ($x['e']['kind'] === 'hw_hire' || $x['e']['kind'] === 'hw_leave') && ($x['w']['employer'] ?? '') === 'client') $lines[] = '・' . ($x['w'] ? $x['w']['name'] . ' 様の' : '') . zr_event_label((string)$x['e']['kind']) . 'の届出　' . $x['date'] . ' まで（' . (zr_event_kinds()[$x['e']['kind']]['basis'] ?? '') . '）';
+        foreach ($d['events'] as $x) if (str_contains(zr_event_kinds()[$x['e']['kind']]['who'] ?? '', '受入れ先') && ($x['w']['employer'] ?? '') !== 'self' || ($x['e']['kind'] === 'hw_hire' || $x['e']['kind'] === 'hw_leave') && ($x['w']['employer'] ?? '') === 'client') $lines[] = '・' . ($x['w'] ? $x['w']['name'] . ' 様の' : '') . zr_event_label((string)$x['e']['kind']) . 'の届出　' . $x['date'] . ' まで（' . (zr_event_kinds()[$x['e']['kind']]['basis'] ?? '') . '）';
         foreach ($d['annual'] as $x) $lines[] = '・定期届出（' . $x['span']['from'] . '〜' . $x['span']['to'] . 'の分）　' . $x['date'] . ' まで（入管法施行規則 第19条の18第3項）';
         $body = ($c['contact'] !== '' ? $c['name'] . '　' . $c['contact'] . ' 様' : $c['name'] . ' ご担当者様') . "\n\nいつもお世話になっております。" . ZR_ORG_NAME . "です。\n外国人材の在留管理の台帳で、期限が近いもの・お手続きをお願いしたいものをお知らせします。\n\n" . ($lines ? implode("\n", $lines) : '・いまお知らせする期限はありません。') . "\n\n日付は台帳の記録から出した目安です。在留カードの記載もあわせてご確認ください。ご不明な点は、このメールへのご返信でお知らせください。\n";
         return array('draft' => true, 'to_company' => $c['name'], 'subject' => '【' . ZR_ORG_NAME . '】外国人材の在留期限・届出のお知らせ（' . zr_month_label(substr(zr_today(), 0, 7)) . '）', 'body' => $body, 'note' => '下書きです。送っていません。内容を人が確かめてから、メールで送ってください。' . $note);
